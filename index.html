@@ -571,6 +571,7 @@ function sortBy(t){
   render(qr.toFixed(2)+' '+uLabel(u)+(u!=='m3h'?' ('+lastQ.toFixed(2)+' m\u00B3/h)':''),lastH,true);
 }
 function render(dq,h,keep){
+  _lastDQ=dq;
   if(!keep) selIdx=0;
   var info=document.getElementById('res-info'),sb=document.getElementById('sort-btns'),body=document.getElementById('results-body');
   if(!results.length){
@@ -622,7 +623,8 @@ function buildCard(p,h){
     if(p.dia) mc2+='<div class="mf"><div class="ml">Di\u00E1metro</div><div class="mv">'+p.dia+'</div></div>';
     mc2+='</div>';
   }
-  return '<div><div class="ptitle">'+p.model+'</div><div class="psub">Curva H-Q &middot; 50 Hz</div></div>'
+  return '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px"><div><div class="ptitle">'+p.model+'</div><div class="psub">Curva H-Q &middot; 50 Hz</div></div>'
+    +'<button type="button" onclick="exportPumpPDF()" title="Descargar ficha en PDF" style="flex-shrink:0;background:#1e4fc7;color:#fff;border:none;border-radius:7px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">&#128196; Descargar PDF</button></div>'
     +'<div class="krow">'
     +'<div class="kpi"><div class="klabel">Q (m\u00B3/h)</div><div class="kval bl">'+lastQ.toFixed(2)+'</div></div>'
     +'<div class="kpi"><div class="klabel">H requerida</div><div class="kval or">'+h.toFixed(1)+' m</div></div>'
@@ -659,6 +661,63 @@ function drawChart(pump,q,h){
             y:{title:{display:true,text:'H (m.c.a.)',color:'#8898aa',font:{size:11}},ticks:{color:'#8898aa',font:{size:10}},grid:{color:'rgba(0,0,0,.04)'}}}}});
 }
 
+
+/* ─── FICHA PDF DE LA BOMBA SELECCIONADA (sin costos ni stock) ─── */
+var _lastDQ='';
+function _esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function exportPumpPDF(){
+  var p=results[selIdx]; if(!p){alert('Primero selecciona una bomba');return;}
+  var h=lastH, q=lastQ;
+  var qmin=p.qmin!=null?p.qmin:getQmin({m:p.model,p:p.curve});
+  var pts=p.curve, n=Math.floor(pts.length/2), qmax=pts[(n-1)*2], h0=pts[1];
+  var img=''; try{ if(chart) img=chart.toBase64Image('image/png',1); }catch(e){}
+  var logos=''; document.querySelectorAll('#topbar img').forEach(function(im){logos+='<img src="'+im.src+'">';});
+  var sg=p.mPct>=0?'+':'';
+  var hoy=new Date(); var fecha=('0'+hoy.getDate()).slice(-2)+'-'+('0'+(hoy.getMonth()+1)).slice(-2)+'-'+hoy.getFullYear();
+  // tabla de la curva en zona de operación
+  var op=[]; for(var i=0;i<n;i++){ if(pts[i*2]>=qmin-1e-9) op.push([pts[i*2],pts[i*2+1]]); }
+  var tbl=''; for(var k=0;k<op.length;k+=12){
+    var ch=op.slice(k,k+12);
+    tbl+='<table class="ct"><tr><th>Q (m&sup3;/h)</th>'+ch.map(function(x){return '<td>'+fmtQ(x[0])+'</td>';}).join('')+'</tr>'
+       +'<tr><th>H (m)</th>'+ch.map(function(x){return '<td>'+(Math.round(x[1]*10)/10).toString().replace('.',',')+'</td>';}).join('')+'</tr></table>';
+  }
+  function row(l,v){return v==null||v===''?'':'<tr><td class="l">'+l+'</td><td class="v">'+v+'</td></tr>';}
+  var html='<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Ficha '+_esc(p.model)+'</title><style>'
+   +'@page{size:A4;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#1a1f2e;margin:0;font-size:12px}'
+   +'.hd{display:flex;align-items:center;gap:14px;border-bottom:2px solid #1e4fc7;padding-bottom:8px}.hd img{height:34px}'
+   +'.hd .t{margin-left:auto;text-align:right}.hd .t b{font-size:15px;color:#1e4fc7;display:block}.hd .t span{color:#5a6a85;font-size:11px}'
+   +'h1{font-size:22px;margin:14px 0 2px}.sub{color:#5a6a85;margin-bottom:12px}'
+   +'.kp{display:flex;gap:8px;margin-bottom:12px}.kp div{flex:1;border:1px solid #e2e6ef;border-radius:6px;padding:7px 9px}'
+   +'.kp small{display:block;color:#5a6a85;font-size:10px;text-transform:uppercase;letter-spacing:.4px}.kp b{font-size:16px}'
+   +'.cols{display:flex;gap:14px}.cols>div{flex:1}h2{font-size:13px;color:#1e4fc7;margin:12px 0 6px;border-bottom:1px solid #e2e6ef;padding-bottom:3px}'
+   +'table.d{width:100%;border-collapse:collapse}table.d td{padding:4px 6px;border-bottom:1px solid #f0f2f8}td.l{color:#5a6a85}td.v{font-weight:700;text-align:right}'
+   +'.chart{border:1px solid #e2e6ef;border-radius:6px;padding:6px;text-align:center}.chart img{width:100%;max-height:330px;object-fit:contain}'
+   +'.lg{font-size:10px;color:#5a6a85;margin-top:4px}.lg span{margin-right:12px}'
+   +'table.ct{border-collapse:collapse;width:100%;margin-bottom:6px;font-size:10.5px}table.ct th,table.ct td{border:1px solid #e2e6ef;padding:3px 4px;text-align:center}table.ct th{background:#f3f6fd;width:70px;text-align:left}'
+   +'.ft{margin-top:14px;font-size:9.5px;color:#8898aa;border-top:1px solid #e2e6ef;padding-top:6px}'
+   +'.pos{color:#1a8f52}.neg{color:#c53030}</style></head><body>'
+   +'<div class="hd">'+logos+'<div class="t"><b>Ficha de selecci&oacute;n de bomba</b><span>Fecha: '+fecha+'</span></div></div>'
+   +'<h1>'+_esc(p.model)+'</h1><div class="sub">Bomba sumergible Panelli &middot; Curva H-Q &middot; 50 Hz</div>'
+   +'<div class="kp"><div><small>Caudal requerido</small><b>'+_esc(_lastDQ||(q.toFixed(2)+' m³/h'))+'</b></div>'
+   +'<div><small>Altura requerida</small><b>'+h.toFixed(1)+' m</b></div>'
+   +'<div><small>Altura entregada</small><b>'+p.hAtQ.toFixed(1)+' m</b></div>'
+   +'<div><small>Margen</small><b class="'+(p.mPct>=0?'pos':'neg')+'">'+sg+p.mPct.toFixed(1)+'%</b></div></div>'
+   +'<div class="cols"><div><h2>Datos de la bomba</h2><table class="d">'
+   +row('Modelo',_esc(p.model))+row('Potencia',p.hp?p.hp+' HP':'')+row('Modelo motor',_esc(p.mm))
+   +row('Material',_esc(p.mat))+row('Di&aacute;metro',_esc(p.dia))+'</table></div>'
+   +'<div><h2>Rango hidr&aacute;ulico</h2><table class="d">'
+   +row('Caudal m&iacute;nimo de operaci&oacute;n',fmtQ(qmin)+' m&sup3;/h')+row('Caudal m&aacute;ximo de curva',fmtQ(qmax)+' m&sup3;/h')
+   +row('Altura a caudal cero',(Math.round(h0*10)/10).toString().replace('.',',')+' m')+row('Frecuencia','50 Hz')+'</table></div></div>'
+   +'<h2>Curva H-Q</h2><div class="chart">'+(img?'<img src="'+img+'">':'<i>Gr&aacute;fico no disponible</i>')
+   +'<div class="lg"><span style="color:#1e4fc7">&#9644; Curva H-Q (zona de operaci&oacute;n)</span><span style="color:#7f9be0">- - Bajo caudal m&iacute;nimo (referencia)</span><span style="color:#1a8f52">&#9679; H entregada</span><span style="color:#d4900a">&#9670; H requerida</span></div></div>'
+   +'<h2>Puntos de la curva (zona de operaci&oacute;n)</h2>'+tbl
+   +'<div class="ft">Datos seg&uacute;n cat&aacute;logo Panelli Standard 50 Hz. Valores intermedios de la curva interpolados. La bomba debe operar con caudal igual o superior al caudal m&iacute;nimo de operaci&oacute;n.</div>'
+   +'<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>';
+  var w=window.open('','_blank');
+  if(!w){alert('El navegador bloqueó la ventana del PDF. Permite ventanas emergentes para esta página e inténtalo de nuevo.');return;}
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
 /* ─── CABLE SIZING ─── */
 var SECTIONS=[
   {s:1.5, amp3:18,  amp1:16 },{s:2.5,amp3:25,  amp1:21 },{s:4,  amp3:34,  amp1:28 },
@@ -668,7 +727,7 @@ var SECTIONS=[
   {s:107.2,amp3:260,amp1:217},{s:120,amp3:276, amp1:230},
   {s:150, amp3:318, amp1:265},{s:185,amp3:362, amp1:301},{s:240,amp3:424, amp1:353}
 ];
-var RHO=0.01786;
+var RHO=0.0225; // cobre a temperatura de operación (~90 °C); a 20 °C sería 0.01786
 var curStartMethod='';
 
 function selectStart(m){
@@ -745,9 +804,10 @@ function calcCable(){
   // DOL and VFD use the standard 3-wire (4 with ground) scheme at full line current.
   var isYDScheme = (st==='yd');
   var InCable = isYDScheme ? In / Math.sqrt(3) : In;
-  var IsCable = isYDScheme ? Is / Math.sqrt(3) : Is;
+  // En arranque estrella cada bobina (y cada conductor) lleva la corriente de línea completa Is_YD
+  var IsCable = Is;
   var schemeNote = isYDScheme
-    ? '<br><span style="font-size:12px;color:#5a6a85">&#9432; Esquema 6 hilos (Y/&Delta;): cada conductor lleva I/&radic;3 en marcha (conexi\u00f3n delta) = <strong>'+InCable.toFixed(1)+' A</strong> por conductor, no la corriente de l\u00ednea completa.</span>'
+    ? '<br><span style="font-size:12px;color:#5a6a85">&#9432; Esquema 6 hilos (Y/&Delta;): cada conductor lleva I/&radic;3 en marcha (conexi\u00f3n delta) = <strong>'+InCable.toFixed(1)+' A</strong> por conductor, no la corriente de l\u00ednea completa. Si los 6 conductores van juntos (mismo ducto o cables planos adosados), verificar el factor de agrupamiento.</span>'
     : '';
 
   var L2=L*2;
@@ -778,10 +838,19 @@ function calcCable(){
   for(var i=0;i<SECTIONS.length;i++){
     var sec=SECTIONS[i];
     var amp=phases===3?sec.amp3:sec.amp1;
-    var dvIn  = phases===3?(sqrt3*InCable*RHO*L)/sec.s:(2*InCable*RHO*L)/sec.s;
-    var dvIs  = phases===3?(sqrt3*IsCable*RHO*L)/sec.s:(2*IsCable*RHO*L)/sec.s;
-    var dvInPct=dvIn/v*100;
-    var dvIsPct=dvIs/v*100;
+    var dvIn,dvIs,dvInPct,dvIsPct;
+    if(isYDScheme){
+      // Y/Δ 6 hilos: cada bobina se alimenta por sus 2 conductores (ida y vuelta) → caída 2·I·ρ·L/S.
+      // Marcha (triángulo): bobina a tensión de línea V, corriente In/√3.
+      dvIn = (2*InCable*RHO*L)/sec.s;  dvInPct = dvIn/v*100;
+      // Arranque (estrella): bobina a V/√3, corriente Is_YD.
+      dvIs = (2*IsCable*RHO*L)/sec.s;  dvIsPct = dvIs/(v/sqrt3)*100;
+    } else {
+      dvIn  = phases===3?(sqrt3*InCable*RHO*L)/sec.s:(2*InCable*RHO*L)/sec.s;
+      dvIs  = phases===3?(sqrt3*IsCable*RHO*L)/sec.s:(2*IsCable*RHO*L)/sec.s;
+      dvInPct=dvIn/v*100;
+      dvIsPct=dvIs/v*100;
+    }
     var ampOk=amp>=InCable;
     var dvOk=dvInPct<=3.0;
     rows.push({s:sec.s,amp:amp,dvInPct:dvInPct,dvIsPct:dvIsPct,ampOk:ampOk,dvOk:dvOk});
@@ -858,13 +927,13 @@ function calcCable(){
   html+='<div style="overflow-x:auto"><table class="result-table">'
     +'<thead><tr>'
     +'<th>Sección</th><th>Ampacidad</th>'
-    +'<th>\u0394V a In ('+InCable.toFixed(1)+' A'+(isYDScheme?'/cond.':'')+')</th><th>\u0394V a Is ('+IsCable.toFixed(1)+' A '+startLabel+(isYDScheme?'/cond.':'')+')</th>'
+    +'<th>\u0394V a In ('+InCable.toFixed(1)+' A'+(isYDScheme?'/cond.':'')+')</th><th>\u0394V a Is ('+IsCable.toFixed(1)+' A '+startLabel+(isYDScheme?'/cond., en estrella':'')+')</th>'
     +'<th>Detalle</th><th>Estado</th>'
     +'</tr></thead><tbody>'+tbody+'</tbody></table></div>';
   html+='<div style="font-size:11px;color:#8898aa;margin-top:4px">'
     +'Ampacidad: cable sumergible en agua (IEC 60245-8). \u0394V calculado a In (r\u00E9gimen) con factor '
-    +(phases===3?'\u221A3':'2')+' &middot; I &middot; \u03C1 &middot; L / S. '
-    +'\u03C1 cobre = 0.01786 \u03A9\u00B7mm\u00B2/m.</div>';
+    +(isYDScheme?'2 &middot; I<sub>bobina</sub> (esquema 6 hilos: cada bobina se alimenta por 2 conductores; en arranque estrella, % sobre V/\u221A3)':(phases===3?'\u221A3':'2'))+' &middot; I &middot; \u03C1 &middot; L / S. '
+    +'\u03C1 cobre = 0.0225 \u03A9\u00B7mm\u00B2/m (a temperatura de operaci\u00F3n, ~90 \u00B0C). Sin factor de agrupamiento.</div>';
   html+='</div>';
 
   var resEl=document.getElementById('c-result');
